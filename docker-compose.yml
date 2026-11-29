@@ -1,0 +1,21 @@
+services:
+  api:
+    build:
+      context: .
+    command: ["npm", "run", "server"]
+    environment:
+      API_HOST: 0.0.0.0
+      PORT: 3001
+    ports:
+      - "3001:3001"
+
+  web:
+    build:
+      context: .
+    command: ["npm", "--prefix", "mobile", "run", "web", "--", "--host", "lan"]
+    environment:
+      EXPO_PUBLIC_API_URL: http://localhost:3001
+    depends_on:
+      - api
+    ports:
+      - "8081:8081"

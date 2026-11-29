@@ -48,6 +48,20 @@ The API listens on `0.0.0.0` by default so a phone can reach it over the LAN.
 Set `API_HOST=127.0.0.1` in the root `.env` if you only need simulator/local
 access. Do not expose the development server to public networks.
 
+## Run with Docker Compose
+
+With Docker Desktop (or Docker Engine with Compose) installed, start the web app
+and API without creating a `.env` file or configuring provider keys:
+
+```powershell
+docker compose up --build
+```
+
+Open [http://localhost:8081](http://localhost:8081) for the Expo web app. The API
+is available at `http://localhost:3001`; AI coaching, transcription, database,
+and remote reminder features report configuration messages until their
+respective credentials or services are provided.
+
 ## Deploy the API to Render
 
 The root [render.yaml](./render.yaml) defines a Node web service that runs
