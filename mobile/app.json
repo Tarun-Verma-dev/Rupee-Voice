@@ -1,0 +1,43 @@
+{
+  "expo": {
+    "name": "Rupee — Voice Money Coach",
+    "slug": "rupee-voice-money-coach",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.rupee.voicemoneycoach",
+      "infoPlist": {
+        "NSMicrophoneUsageDescription": "Rupee records your voice to add expenses and payments.",
+        "NSAppTransportSecurity": {
+          "NSAllowsLocalNetworking": true
+        }
+      }
+    },
+    "android": {
+      "package": "com.rupee.voicemoneycoach",
+      "usesCleartextTraffic": true,
+      "adaptiveIcon": {
+        "backgroundColor": "#277451",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      }
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-audio",
+        {
+          "microphonePermission": "Allow Rupee to record spoken expenses and payments."
+        }
+      ],
+      "expo-notifications",
+      "expo-sharing",
+      "expo-secure-store"
+    ]
+  }
+}

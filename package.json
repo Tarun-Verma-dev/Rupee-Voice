@@ -1,0 +1,30 @@
+{
+  "name": "voice-money-coach",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently --kill-others-on-fail \"npm:mobile\" \"npm:server\"",
+    "mobile": "npm --prefix mobile start",
+    "dev:client": "vite",
+    "dev:web": "vite",
+    "server": "node server/index.js",
+    "dev:stack": "npm:dev",
+    "build": "npm run build:web",
+    "build:web": "vite build",
+    "build:mobile": "npm --prefix mobile run export:android",
+    "preview": "vite preview",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mongoose": "^8.9.5",
+    "multer": "^2.5.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "vite": "^6.0.7"
+  }
+}
