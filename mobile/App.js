@@ -39,18 +39,18 @@ import {
   useWindowDimensions,
 } from "react-native";
 import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
-import { CATEGORY_COLORS, getMonthlyDashboardData } from "../src/dashboardData.js";
-import { getPeriodRange } from "../src/expenseDates.js";
-import { parseExpenseTranscript } from "../src/expenseParser.js";
+import { CATEGORY_COLORS, getMonthlyDashboardData } from "./src/dashboardData.js";
+import { getPeriodRange } from "./src/expenseDates.js";
+import { parseExpenseTranscript } from "./src/expenseParser.js";
 import {
   buildCsv,
   findSpendingLeaks,
   getCategoryBudgetWarnings,
   getMonthlySpendAnswer,
-} from "../src/extras.js";
-import { parsePaymentTranscript } from "../src/paymentParser.js";
-import { getDueReminders, getNextDueDate } from "../src/reminders.js";
-import { cleanSpeechText } from "../src/speech.js";
+} from "./src/extras.js";
+import { parsePaymentTranscript } from "./src/paymentParser.js";
+import { getDueReminders, getNextDueDate } from "./src/reminders.js";
+import { cleanSpeechText } from "./src/speech.js";
 import { API_BASE_URL, apiRequest } from "./src/api.js";
 
 const COLORS = {

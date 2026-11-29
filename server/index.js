@@ -11,6 +11,7 @@ import {
 import { summarizeCoachContext, validateCoachRequest } from "./coachContext.js";
 import { Expense, Payment, PushDevice } from "./models.js";
 import { decodePcm16MonoWav } from "./wavAudio.js";
+import { localDevelopmentCors } from "./cors.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 3001);
@@ -48,6 +49,7 @@ function waitForExistingApi() {
   });
 }
 
+app.use(localDevelopmentCors);
 app.use(express.json({ limit: "512kb" }));
 
 app.post(

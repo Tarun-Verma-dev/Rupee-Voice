@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { getDueReminders } from "../src/reminders.js";
+import { getDueReminders } from "./reminders.js";
 
 const EXPO_PUSH_TOKEN_PATTERN = /^(Expo|Exponent)PushToken\[[A-Za-z0-9_-]+\]$/;
 const UUID_PATTERN =

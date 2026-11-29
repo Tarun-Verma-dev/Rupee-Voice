@@ -1,9 +1,9 @@
-# Rupee — Voice Money Coach
+# Rupee-voice — React Native Money Coach
 
-Rupee is an Expo mobile expense tracker with an Express API. The mobile app
-stores expenses, payments and budgets on-device with AsyncStorage. Sarvam
-handles Hindi/English voice transcription and Gemini powers the AI Coach;
-provider credentials stay on the API server.
+Rupee-voice contains the Expo React Native application in `mobile/` and its
+Express API in `server/`. The mobile app stores expenses, payments and budgets
+on-device with AsyncStorage. Sarvam handles Hindi/English voice transcription
+and Gemini powers the AI Coach; provider credentials stay on the API server.
 
 ## Run the Expo app
 
@@ -139,17 +139,10 @@ to Sarvam Saaras v4. The AI Coach sends the user's question and a compact
 spending summary through the API to Gemini. Review provider terms and data
 policies before sending personal financial information.
 
-The Expo app can also run in a browser with `npm --prefix mobile run web`.
-The previous Vite web app remains available separately with `npm run dev:web`;
-start `npm run server` in another terminal for its API. It continues using
-browser `localStorage`. The native Expo app's on-device data is separate from
-the web app, and MongoDB routes are not yet the mobile app's storage backend.
-
 ## Checks and exports
 
 ```powershell
 npm test
-npm run build:web
 npm run build:mobile
 ```
 
