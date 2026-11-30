@@ -26,11 +26,11 @@ Rupee-Voice helps users record expenses and payments by voice or text, understan
 
 | Dashboard | Expenses | Payments |
 |---|---|---|
-| ![Dashboard placeholder](https://placehold.co/360x720/f5f7f4/277451?text=Dashboard) | ![Expenses placeholder](https://placehold.co/360x720/f5f7f4/277451?text=Expenses) | ![Payments placeholder](https://placehold.co/360x720/f5f7f4/277451?text=Payments) |
+| ![Dashboard screen](./screenshots/dashboard.jpeg) | ![Expenses screen](./screenshots/expenses.jpeg) | ![Payments screen](./screenshots/payments.jpeg) |
 
 | Budget Insights | AI Coach | Hindi Voice |
 |---|---|---|
-| ![Budget placeholder](https://placehold.co/360x720/f5f7f4/277451?text=Budget+Insights) | ![Coach placeholder](https://placehold.co/360x720/f5f7f4/277451?text=AI+Coach) | ![Hindi placeholder](https://placehold.co/360x720/f5f7f4/277451?text=Hindi+Voice) |
+| ![Budget screen](./screenshots/bill1.jpeg) | ![AI Coach screen](./screenshots/coach.jpeg) | ![Hindi screen](./screenshots/dashhin.jpeg) |
 
 ## Demo Video
 
