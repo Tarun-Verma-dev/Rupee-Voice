@@ -18,4 +18,4 @@ services:
     depends_on:
       - api
     ports:
-      - "8081:8081"
+      - "3000:3000"
