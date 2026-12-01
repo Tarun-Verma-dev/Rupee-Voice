@@ -50,7 +50,11 @@ import {
 } from "./src/extras.js";
 import { parsePaymentTranscript } from "./src/paymentParser.js";
 import { getDueReminders, getNextDueDate } from "./src/reminders.js";
-import { cleanSpeechText } from "./src/speech.js";
+import {
+  cleanSpeechText,
+  detectSpokenLanguage,
+  getSpeechLanguageForReply,
+} from "./src/speech.js";
 import { API_BASE_URL, apiRequest } from "./src/api.js";
 
 const COLORS = {
@@ -225,15 +229,20 @@ function Field({
 }
 
 function App() {
-  const recorder = useAudioRecorder(RecordingPresets.HIGH_QUALITY);
+  const recorder = useAudioRecorder({
+    ...RecordingPresets.HIGH_QUALITY,
+    isMeteringEnabled: true,
+  });
   const { height: windowHeight } = useWindowDimensions();
   const compactDashboard = windowHeight < 740;
   const breathingAnimation = useRef(new Animated.Value(0)).current;
   const walletCashAnimation = useRef(new Animated.Value(0)).current;
-  const recorderState = useAudioRecorderState(recorder);
+  const recorderState = useAudioRecorderState(recorder, 150);
   const recordTimer = useRef(null);
   const recordingRef = useRef(false);
   const recordingIntent = useRef("expense");
+  const speechDetectedRef = useRef(false);
+  const silenceStartedAtRef = useRef(null);
   const [page, setPage] = useState("dashboard");
   const [language, setLanguage] = useState("hi-IN");
   const [expenses, setExpenses] = useState([]);
@@ -260,6 +269,12 @@ function App() {
   const [monthlyBudgetInput, setMonthlyBudgetInput] = useState("");
   const [coachQuestion, setCoachQuestion] = useState("");
   const [coachMessages, setCoachMessages] = useState([]);
+  const [coachVoiceActive, setCoachVoiceActive] = useState(false);
+  const [coachVoicePhase, setCoachVoicePhase] = useState("idle");
+  const coachVoiceActiveRef = useRef(false);
+  const cancelRecordingRef = useRef(false);
+  const pageRef = useRef(page);
+  pageRef.current = page;
   const [voiceList, setVoiceList] = useState([]);
   const [initialized, setInitialized] = useState(false);
   const [reminderRefresh, setReminderRefresh] = useState(0);
@@ -653,7 +668,7 @@ function App() {
     language,
   ]);
 
-  function speak(text, voiceLanguage = language) {
+  function speak(text, voiceLanguage = language, options = {}) {
     const languagePrefix = voiceLanguage.split("-")[0].toLowerCase();
     const voice = voiceList.find(
       (candidate) =>
@@ -664,8 +679,16 @@ function App() {
       language: voiceLanguage,
       voice: voice?.identifier,
       rate: 0.9,
-      onError: (speechError) =>
-        setError(`Speech playback failed: ${speechError.message}`),
+      onDone: () => {
+        options.onDone?.();
+      },
+      onStopped: () => {
+        options.onStopped?.();
+      },
+      onError: (speechError) => {
+        setError(`Speech playback failed: ${speechError.message}`);
+        options.onError?.(speechError);
+      },
     });
   }
 
@@ -683,11 +706,20 @@ function App() {
     }
   }, []);
 
-  async function startRecording() {
+  async function startRecording(intentOverride) {
     setError("");
     setMessage("");
     setTranscript("");
-    recordingIntent.current = page === "coach" ? "coach" : "expense";
+    cancelRecordingRef.current = false;
+    recordingIntent.current =
+      typeof intentOverride === "string"
+        ? intentOverride
+        : pageRef.current === "coach"
+          ? "coach"
+          : "expense";
+    if (recordingIntent.current === "coach" && coachVoiceActiveRef.current) {
+      setCoachVoicePhase("listening");
+    }
     try {
       const permission = await AudioModule.requestRecordingPermissionsAsync();
       if (!permission.granted) {
@@ -698,12 +730,17 @@ function App() {
         playsInSilentMode: true,
       });
       await recorder.prepareToRecordAsync();
+      speechDetectedRef.current = false;
+      silenceStartedAtRef.current = null;
       recorder.record();
       recordingRef.current = true;
       recordTimer.current = setTimeout(() => {
         stopRecording();
       }, 30_000);
     } catch (recordError) {
+      if (coachVoiceActiveRef.current) {
+        setCoachVoicePhase("idle");
+      }
       setError(
         recordError instanceof Error
           ? recordError.message
@@ -716,8 +753,27 @@ function App() {
     clearTimeout(recordTimer.current);
     if (!recordingRef.current) return;
     recordingRef.current = false;
+    const shouldCancel = cancelRecordingRef.current;
+    cancelRecordingRef.current = false;
+
+    if (shouldCancel) {
+      try {
+        await recorder.stop();
+      } catch {
+        // Ignore recorder stop errors when cancelling voice mode.
+      } finally {
+        setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(() => {});
+      }
+      return;
+    }
+
+    const isCoachRecording = recordingIntent.current === "coach";
+    if (isCoachRecording && coachVoiceActiveRef.current) {
+      setCoachVoicePhase("thinking");
+    }
     setBusy(true);
     setError("");
+    let keepBusy = false;
     try {
       await recorder.stop();
       const uri = recorder.uri;
@@ -734,24 +790,50 @@ function App() {
       } else {
         form.append("file", new ExpoFile(uri));
       }
+      const transcribeLanguage = isCoachRecording ? "auto" : language;
       const result = await apiRequest(
-        `/api/transcribe?language=${encodeURIComponent(language)}`,
+        `/api/transcribe?language=${encodeURIComponent(transcribeLanguage)}`,
         { method: "POST", body: form }
       );
-      if (recordingIntent.current === "coach") {
-        setCoachQuestion(result.transcript);
+      if (isCoachRecording) {
+        const spokenQuestion = String(result.transcript ?? "").trim();
+        if (!spokenQuestion) {
+          if (coachVoiceActiveRef.current) {
+            setCoachVoicePhase("idle");
+          }
+          setMessage(
+            isHindi
+              ? "आवाज़ साफ़ नहीं थी। फिर से बोलें।"
+              : "Didn't catch that. Tap to speak again."
+          );
+        } else {
+          keepBusy = true;
+          await askCoach(spokenQuestion, {
+            fromVoice: true,
+            detectedLanguageCode: result.languageCode ?? null,
+          });
+        }
       } else {
         setTranscript(result.transcript);
+        setMessage(
+          isHindi
+            ? "आवाज़ लिखित रूप में बदल गई। सेव करने से पहले जाँचें।"
+            : "Transcribed. Review the entry before saving."
+        );
       }
-      setMessage(isHindi ? "आवाज़ लिखित रूप में बदल गई। सेव करने से पहले जाँचें।" : "Transcribed. Review the entry before saving.");
     } catch (recordError) {
+      if (isCoachRecording && coachVoiceActiveRef.current) {
+        setCoachVoicePhase("idle");
+      }
       setError(
         recordError instanceof Error
           ? recordError.message
           : "Couldn't transcribe this recording."
       );
     } finally {
-      setBusy(false);
+      if (!keepBusy) {
+        setBusy(false);
+      }
       setAudioModeAsync({ allowsRecording: false, playsInSilentMode: true }).catch(
         (audioError) => {
           setError((current) =>
@@ -1059,40 +1141,162 @@ function App() {
     remotePushStatus,
   ]);
 
-  async function askCoach() {
-    const question = coachQuestion.trim();
-    if (!question || busy) return;
-    setCoachQuestion("");
+  function speakCoachReply(replyText, replySpeechLanguage = language) {
+    if (coachVoiceActiveRef.current && pageRef.current === "coach") {
+      setCoachVoicePhase("speaking");
+      speak(replyText, replySpeechLanguage, {
+        onDone: () => {
+          if (coachVoiceActiveRef.current && pageRef.current === "coach") {
+            startRecording("coach");
+          } else {
+            setCoachVoicePhase("idle");
+          }
+        },
+        onStopped: () => {
+          if (!coachVoiceActiveRef.current) {
+            setCoachVoicePhase("idle");
+          }
+        },
+        onError: () => {
+          stopCoachVoiceSession();
+        },
+      });
+    } else {
+      speak(replyText, replySpeechLanguage);
+    }
+  }
+
+  async function startCoachVoiceSession() {
+    Speech.stop();
+    coachVoiceActiveRef.current = true;
+    setCoachVoiceActive(true);
+    await startRecording("coach");
+  }
+
+  async function interruptCoachAndListen() {
+    Speech.stop();
+    await startRecording("coach");
+  }
+
+  function stopCoachVoiceSession() {
+    coachVoiceActiveRef.current = false;
+    setCoachVoiceActive(false);
+    setCoachVoicePhase("idle");
+    Speech.stop();
+    if (recordingRef.current) {
+      cancelRecordingRef.current = true;
+      stopRecording();
+    }
+  }
+
+  useEffect(() => {
+    if (page !== "coach" && coachVoiceActiveRef.current) {
+      stopCoachVoiceSession();
+    }
+  }, [page]);
+
+  useEffect(() => {
+    if (
+      !coachVoiceActive ||
+      coachVoicePhase !== "listening" ||
+      !recorderState.isRecording ||
+      !recordingRef.current
+    ) {
+      return;
+    }
+    const metering = recorderState.metering;
+    if (typeof metering !== "number" || Number.isNaN(metering)) {
+      return;
+    }
+    if (metering > -38) {
+      speechDetectedRef.current = true;
+      silenceStartedAtRef.current = null;
+      return;
+    }
+    if (speechDetectedRef.current && metering <= -42) {
+      const now = Date.now();
+      if (silenceStartedAtRef.current === null) {
+        silenceStartedAtRef.current = now;
+      } else if (now - silenceStartedAtRef.current >= 1400) {
+        silenceStartedAtRef.current = null;
+        stopRecording();
+      }
+    }
+  }, [
+    coachVoiceActive,
+    coachVoicePhase,
+    recorderState.isRecording,
+    recorderState.metering,
+  ]);
+
+  async function askCoach(
+    overrideQuestion,
+    { fromVoice = false, detectedLanguageCode = null } = {}
+  ) {
+    const rawQuestion =
+      typeof overrideQuestion === "string" ? overrideQuestion : coachQuestion;
+    const question = rawQuestion.trim();
+    if (!question || (busy && !fromVoice)) {
+      if (fromVoice) setBusy(false);
+      return;
+    }
+    if (!fromVoice) {
+      setCoachQuestion("");
+    }
     setError("");
-    const localAnswer = getMonthlySpendAnswer(
+    const replyLanguage = detectSpokenLanguage(
       question,
-      expenses,
-      new Date(),
+      detectedLanguageCode,
       language
     );
+    const localAnswer =
+      replyLanguage === "hi-IN" || replyLanguage === "en-IN"
+        ? getMonthlySpendAnswer(question, expenses, new Date(), replyLanguage)
+        : null;
     if (localAnswer) {
+      const speechLang = getSpeechLanguageForReply(
+        localAnswer.text,
+        replyLanguage
+      );
       setCoachMessages((current) => [
         ...current,
         { role: "user", text: question },
-        { role: "assistant", text: localAnswer.text },
+        { role: "assistant", text: localAnswer.text, language: speechLang },
       ]);
-      speak(localAnswer.text, language);
+      if (fromVoice) setBusy(false);
+      speakCoachReply(localAnswer.text, speechLang);
       return;
     }
     setCoachMessages((current) => [...current, { role: "user", text: question }]);
+    if (coachVoiceActiveRef.current) {
+      setCoachVoicePhase("thinking");
+    }
     setBusy(true);
     try {
       const result = await apiRequest("/api/coach", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ message: question, language, expenses, payments }),
+        body: JSON.stringify({
+          message: question,
+          language: replyLanguage,
+          expenses,
+          payments,
+        }),
       });
+      const speechLang = getSpeechLanguageForReply(
+        result.answer,
+        replyLanguage === "hinglish" ? "en-IN" : replyLanguage
+      );
       setCoachMessages((current) => [
         ...current,
-        { role: "assistant", text: result.answer },
+        { role: "assistant", text: result.answer, language: speechLang },
       ]);
-      speak(result.answer, language);
+      setBusy(false);
+      speakCoachReply(result.answer, speechLang);
     } catch (coachError) {
+      if (coachVoiceActiveRef.current) {
+        setCoachVoicePhase("idle");
+      }
       setError(coachError instanceof Error ? coachError.message : "AI Coach request failed.");
     } finally {
       setBusy(false);
@@ -1961,26 +2165,91 @@ function App() {
                 </Text>
                 <Text style={styles.bodyText}>{entry.text}</Text>
                 {entry.role === "assistant" && (
-                  <Pressable onPress={() => speak(entry.text, language)}>
+                  <Pressable
+                    onPress={() =>
+                      speak(entry.text, entry.language ?? language)
+                    }
+                  >
                     <Text style={styles.textLink}>{copy.listen}</Text>
                   </Pressable>
                 )}
               </View>
             ))
           )}
-          <Button
-            secondary
-            onPress={recorderState.isRecording ? stopRecording : startRecording}
-            disabled={busy}
-          >
-            {busy
-              ? copy.transcribing
-              : recorderState.isRecording
-                ? copy.stop
-                : isHindi
-                  ? "सवाल बोलें"
-                  : "Ask by voice"}
-          </Button>
+          {coachVoiceActive ? (
+            <View style={styles.voiceModePanel}>
+              <Animated.View
+                style={[
+                  styles.voiceOrb,
+                  coachVoicePhase === "listening" && styles.voiceOrbListening,
+                  coachVoicePhase === "speaking" && styles.voiceOrbSpeaking,
+                  (coachVoicePhase === "listening" ||
+                    coachVoicePhase === "speaking") && {
+                    transform: [{ scale: coachGlowScale }],
+                  },
+                ]}
+              >
+                <Ionicons
+                  name={
+                    coachVoicePhase === "listening"
+                      ? "mic"
+                      : coachVoicePhase === "speaking"
+                        ? "volume-high"
+                        : coachVoicePhase === "thinking"
+                          ? "sparkles"
+                          : "mic-outline"
+                  }
+                  size={28}
+                  color="#fff"
+                />
+              </Animated.View>
+              <Text style={styles.recordName}>
+                {coachVoicePhase === "listening"
+                  ? isHindi
+                    ? "सुन रहा हूँ... बोलें (रुकने पर अपने-आप भेजेगा)"
+                    : "Listening... Speak now (auto-sends on pause)"
+                  : coachVoicePhase === "thinking"
+                    ? isHindi
+                      ? "सोच रहा हूँ..."
+                      : "Thinking..."
+                    : coachVoicePhase === "speaking"
+                      ? isHindi
+                        ? "बोल रहा हूँ..."
+                        : "Speaking..."
+                      : isHindi
+                        ? "बोलने के लिए टैप करें"
+                        : "Tap to speak"}
+              </Text>
+              <View style={styles.voiceModeActions}>
+                {coachVoicePhase === "listening" && (
+                  <Button onPress={stopRecording}>
+                    {isHindi ? "भेजें" : "Done speaking"}
+                  </Button>
+                )}
+                {coachVoicePhase === "speaking" && (
+                  <Button onPress={interruptCoachAndListen}>
+                    {isHindi ? "रोकें और बोलें" : "Interrupt & speak"}
+                  </Button>
+                )}
+                {coachVoicePhase === "idle" && !busy && (
+                  <Button onPress={() => startRecording("coach")}>
+                    {isHindi ? "फिर बोलें" : "Speak"}
+                  </Button>
+                )}
+                <Button secondary onPress={stopCoachVoiceSession}>
+                  {isHindi ? "वॉइस बंद करें" : "End voice"}
+                </Button>
+              </View>
+            </View>
+          ) : (
+            <Button
+              secondary
+              onPress={startCoachVoiceSession}
+              disabled={busy}
+            >
+              {isHindi ? "वॉइस चैट शुरू करें" : "Ask by voice"}
+            </Button>
+          )}
           <Field
             value={coachQuestion}
             onChangeText={setCoachQuestion}
@@ -2924,6 +3193,32 @@ const styles = StyleSheet.create({
   profileBadgeText: { color: COLORS.green, fontSize: 11, fontWeight: "800" },
   profileMenuCard: { gap: 10 },
   coachWelcome: { alignItems: "center", paddingVertical: 20, gap: 7 },
+  voiceModePanel: {
+    alignItems: "center",
+    paddingVertical: 16,
+    paddingHorizontal: 12,
+    borderRadius: 16,
+    backgroundColor: COLORS.greenPale,
+    gap: 12,
+  },
+  voiceOrb: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: COLORS.green,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  voiceOrbListening: {
+    backgroundColor: COLORS.red,
+  },
+  voiceOrbSpeaking: {
+    backgroundColor: COLORS.greenDark,
+  },
+  voiceModeActions: {
+    width: "100%",
+    gap: 8,
+  },
   chatBubble: {
     padding: 12,
     borderRadius: 14,

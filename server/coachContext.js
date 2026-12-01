@@ -73,7 +73,7 @@ export function validateCoachRequest(body) {
     return { error: "Question must be 1,000 characters or fewer." };
   }
 
-  const supportedLanguages = new Set(["en-IN", "hi-IN"]);
+  const supportedLanguages = new Set(["en-IN", "hi-IN", "hinglish", "auto"]);
   const language = supportedLanguages.has(body.language)
     ? body.language
     : "en-IN";

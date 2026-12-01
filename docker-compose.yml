@@ -3,6 +3,9 @@ services:
     build:
       context: .
     command: ["npm", "run", "server"]
+    env_file:
+      - path: .env
+        required: false
     environment:
       API_HOST: 0.0.0.0
       PORT: 3001
