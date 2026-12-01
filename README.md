@@ -95,7 +95,7 @@ docker compose up --build
 
 Open:
 
-- **Web app:** <http://localhost:8081>
+- **Web app:** <http://localhost:3000>
 - **API health:** <http://localhost:3001/api/health>
 
 A `.env` file is **not required**. The app starts and shows the main screen immediately. Optional Sarvam, Gemini, MongoDB, and remote-push features show configuration messages until their credentials or services are added.
