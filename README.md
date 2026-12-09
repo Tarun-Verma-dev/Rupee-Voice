@@ -17,6 +17,7 @@ Rupee-Voice helps users record expenses and payments by voice or text, understan
 - Category charts and repeated-small-spend detection
 - Payment reminders three days before, one day before, and on the due date
 - Hindi/English interface and spoken coaching responses
+- Tap-to-start daily check-in with spoken prompts, typed answers, and local expense/bill confirmation
 - CSV export and on-device storage with AsyncStorage
 - Optional Sarvam transcription, Gemini coaching, MongoDB, and Expo push notifications
 
@@ -179,6 +180,9 @@ Never put secret keys in `mobile/.env`, source files, screenshots, or the demo v
 - Send transcription requests through the Express API
 - Use Gemini for concise, context-limited coaching
 - Read answers aloud in Hindi or English
+- Start a daily Rupee Voice check-in with a tap; prompts use device text-to-speech and answers are stored locally
+- Confirm parsed expenses and dated bill reminders before saving them
+- The check-in works without provider keys; it does not listen for a wake phrase or run while the app is closed
 
 ## Project Structure
 

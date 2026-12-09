@@ -52,6 +52,10 @@ import { parsePaymentTranscript } from "./src/paymentParser.js";
 import { getDueReminders, getNextDueDate } from "./src/reminders.js";
 import { cleanSpeechText } from "./src/speech.js";
 import { API_BASE_URL, apiRequest } from "./src/api.js";
+import {
+  getDailyCheckInPrompt,
+  upsertDailyCheckIn,
+} from "./src/dailyCheckIn.js";
 
 const COLORS = {
   background: "#f5f7f4",
@@ -79,6 +83,7 @@ const STORAGE_KEYS = {
   categoryBudgets: "voiceMoneyCategoryBudgets",
   reminders: "voiceMoneyScheduledNotifications",
   notificationsEnabled: "voiceMoneyNotificationsEnabled",
+  dailyCheckIns: "voiceMoneyDailyCheckIns",
 };
 const PUSH_DEVICE_ID_KEY = "voiceMoneyPushDeviceId";
 const PUSH_DEVICE_SECRET_KEY = "voiceMoneyPushDeviceSecret";
@@ -144,6 +149,12 @@ function formatDate(value, language, options = {}) {
 function safeParse(value, fallback) {
   if (!value) return fallback;
   return JSON.parse(value);
+}
+
+function isCheckInSkipAnswer(value) {
+  return /^(?:skip|none|nothing|no|nah|n\/a|नहीं|कुछ नहीं|कोई नहीं|कुछ नहीं है)$/i.test(
+    value.trim()
+  );
 }
 
 function isValidLocalDate(value) {
@@ -260,6 +271,10 @@ function App() {
   const [monthlyBudgetInput, setMonthlyBudgetInput] = useState("");
   const [coachQuestion, setCoachQuestion] = useState("");
   const [coachMessages, setCoachMessages] = useState([]);
+  const [dailyCheckIn, setDailyCheckIn] = useState(null);
+  const [dailyCheckInInput, setDailyCheckInInput] = useState("");
+  const [dailyCheckInHistory, setDailyCheckInHistory] = useState([]);
+  const [dailyCheckInSaving, setDailyCheckInSaving] = useState(false);
   const [voiceList, setVoiceList] = useState([]);
   const [initialized, setInitialized] = useState(false);
   const [reminderRefresh, setReminderRefresh] = useState(0);
@@ -331,6 +346,32 @@ function App() {
             expenses: "खर्च",
             payments: "आने वाले भुगतान",
             coach: "AI सलाहकार",
+            rupeeVoice: "Rupee Voice",
+            rupeeVoiceAction: "बात करें",
+            rupeeVoiceIntro:
+              "बटन दबाकर रोज़ का चेक-इन शुरू करें। Rupee सवाल आवाज़ में पूछेगा; आप जवाब लिख सकते हैं। ऐप बंद होने पर यह नहीं सुनता।",
+            activateRupeeVoice: "आज का चेक-इन शुरू करें",
+            startAnotherCheckIn: "नया चेक-इन शुरू करें",
+            dailyCheckInPlaceholder: "अपना जवाब लिखें…",
+            sendCheckInAnswer: "जवाब भेजें",
+            saveCheckInExpenses: "खर्च सेव करें",
+            saveCheckInBill: "बिल सेव करें",
+            skipCheckInEntries: "अभी नहीं",
+            checkInSaved: "चेक-इन इस डिवाइस पर सेव हो गया।",
+            checkInNoAmount:
+              "कोई खर्च की रकम नहीं मिली, इसलिए कुछ सेव नहीं हुआ। खर्च बाद में जोड़ सकते हैं।",
+            checkInBillDate:
+              "बिल नहीं जोड़ा: रकम के साथ देय तारीख भी लिखें, जैसे 12 तारीख।",
+            checkInNoBill:
+              "बिल की पूरी जानकारी नहीं मिली। इसे भुगतान पेज से जोड़ सकते हैं।",
+            checkInHistory: "पिछले चेक-इन",
+            checkInHistoryEmpty: "पूरा किया हुआ चेक-इन यहाँ दिखेगा।",
+            checkInPendingExpenses: (count, total) =>
+              `${count} खर्च मिले, कुल ${formatCurrency(total)}। इन्हें सेव करें?`,
+            checkInPendingBills: (count) =>
+              `${count} बिल मिले। इन्हें भुगतान में जोड़ें?`,
+            checkInBillSaved:
+              "बिल सेव हो गया। सूचना पाने के लिए भुगतान रिमाइंडर चालू करें।",
             speakExpense: "खर्च या भुगतान बोलें",
             record: "बोलना शुरू करें",
             stop: "रिकॉर्डिंग रोकें",
@@ -400,6 +441,32 @@ function App() {
             expenses: "Expenses",
             payments: "Upcoming payments",
             coach: "AI Coach",
+            rupeeVoice: "Rupee Voice",
+            rupeeVoiceAction: "Talk",
+            rupeeVoiceIntro:
+              "Tap to start a daily check-in. Rupee speaks each prompt; type your answers. It does not listen while the app is closed.",
+            activateRupeeVoice: "Start today's check-in",
+            startAnotherCheckIn: "Start another check-in",
+            dailyCheckInPlaceholder: "Type your answer...",
+            sendCheckInAnswer: "Send answer",
+            saveCheckInExpenses: "Save expenses",
+            saveCheckInBill: "Save bill",
+            skipCheckInEntries: "Not now",
+            checkInSaved: "Your check-in is saved on this device.",
+            checkInNoAmount:
+              "I couldn't find an expense amount, so nothing was saved. You can add it later.",
+            checkInBillDate:
+              "I didn't add that bill. Include its due date, for example the 12th.",
+            checkInNoBill:
+              "I couldn't find complete bill details. You can add it from Payments.",
+            checkInHistory: "Recent check-ins",
+            checkInHistoryEmpty: "Completed check-ins will appear here.",
+            checkInPendingExpenses: (count, total) =>
+              `I found ${count} expenses totaling ${formatCurrency(total)}. Save them?`,
+            checkInPendingBills: (count) =>
+              `I found ${count} bills. Add them to Payments?`,
+            checkInBillSaved:
+              "The bill is saved. Enable payment reminders if you'd like notifications.",
             speakExpense: "Say an expense or payment",
             record: "Start recording",
             stop: "Stop recording",
@@ -464,15 +531,26 @@ function App() {
         const stored = Object.fromEntries(values);
         const storedExpenses = safeParse(stored[STORAGE_KEYS.expenses], []);
         const storedPayments = safeParse(stored[STORAGE_KEYS.payments], []);
+        const storedCheckIns = safeParse(
+          stored[STORAGE_KEYS.dailyCheckIns],
+          []
+        );
         const storedCategoryBudgets = safeParse(
           stored[STORAGE_KEYS.categoryBudgets],
           {}
         );
-        if (!Array.isArray(storedExpenses) || !Array.isArray(storedPayments)) {
-          throw new Error("Saved expenses or payments are not in a valid format.");
+        if (
+          !Array.isArray(storedExpenses) ||
+          !Array.isArray(storedPayments) ||
+          !Array.isArray(storedCheckIns)
+        ) {
+          throw new Error(
+            "Saved expenses, payments, or check-ins are not in a valid format."
+          );
         }
         setExpenses(storedExpenses);
         setPayments(storedPayments);
+        setDailyCheckInHistory(storedCheckIns);
         setMonthlyBudget(stored[STORAGE_KEYS.monthlyBudget] ?? "");
         setMonthlyBudgetInput(stored[STORAGE_KEYS.monthlyBudget] ?? "");
         setCategoryBudgets(storedCategoryBudgets);
@@ -664,8 +742,15 @@ function App() {
       language: voiceLanguage,
       voice: voice?.identifier,
       rate: 0.9,
-      onError: (speechError) =>
-        setError(`Speech playback failed: ${speechError.message}`),
+      onError: (speechError) => {
+        setError(
+          speechError?.message
+            ? `Speech playback failed: ${speechError.message}`
+            : voiceLanguage === "hi-IN"
+              ? "आवाज़ उपलब्ध नहीं है। स्क्रीन पर दिया सवाल पढ़कर जवाब लिखें।"
+              : "Text-to-speech is unavailable. Read the prompt on screen and type your answer."
+        );
+      },
     });
   }
 
@@ -1096,6 +1181,228 @@ function App() {
       setError(coachError instanceof Error ? coachError.message : "AI Coach request failed.");
     } finally {
       setBusy(false);
+    }
+  }
+
+  function startDailyCheckIn() {
+    const firstPrompt = getDailyCheckInPrompt(0, language);
+    const session = {
+      date: localDateString(new Date()),
+      step: 0,
+      answers: {},
+      messages: [{ role: "assistant", text: firstPrompt.question }],
+      pending: null,
+      active: true,
+      completed: false,
+    };
+    setDailyCheckIn(session);
+    setDailyCheckInInput("");
+    setError("");
+    setMessage("");
+    setPage("checkin");
+    speak(firstPrompt.question, language);
+  }
+
+  async function finishDailyCheckIn(session) {
+    const record = {
+      date: session.date,
+      answers: session.answers,
+      completedAt: new Date().toISOString(),
+    };
+    const nextHistory = upsertDailyCheckIn(dailyCheckInHistory, record);
+    setDailyCheckInSaving(true);
+    try {
+      if (!(await saveValue(STORAGE_KEYS.dailyCheckIns, nextHistory))) return;
+      const completionText = copy.checkInSaved;
+      setDailyCheckInHistory(nextHistory);
+      setDailyCheckIn({
+        ...session,
+        active: false,
+        pending: null,
+        completed: true,
+        messages: [
+          ...session.messages,
+          { role: "assistant", text: completionText },
+        ],
+      });
+      speak(completionText, language);
+    } finally {
+      setDailyCheckInSaving(false);
+    }
+  }
+
+  function advanceDailyCheckIn(session) {
+    const nextStep = session.step + 1;
+    if (nextStep >= 4) {
+      return finishDailyCheckIn(session);
+    }
+
+    const prompt = getDailyCheckInPrompt(nextStep, language);
+    const todayExpenses =
+      nextStep === 1
+        ? expenses.filter((expense) => expense.date === localDateString(new Date()))
+        : [];
+    const todayTotal = todayExpenses.reduce(
+      (sum, expense) => sum + Number(expense.amount),
+      0
+    );
+    const question =
+      todayExpenses.length > 0
+        ? isHindi
+          ? `आज ${formatCurrency(todayTotal)} के ${todayExpenses.length} खर्च पहले से दर्ज हैं। दोबारा न बताएँ। ${prompt.question}`
+          : `${todayExpenses.length} expenses totaling ${formatCurrency(todayTotal)} are already logged today. Only include new ones. ${prompt.question}`
+        : prompt.question;
+    const nextSession = {
+      ...session,
+      step: nextStep,
+      pending: null,
+      messages: [
+        ...session.messages,
+        { role: "assistant", text: question },
+      ],
+    };
+    setDailyCheckIn(nextSession);
+    speak(question, language);
+  }
+
+  async function submitDailyCheckInAnswer() {
+    const answer = dailyCheckInInput.trim();
+    if (!dailyCheckIn?.active || !answer || dailyCheckInSaving) return;
+
+    const prompt = getDailyCheckInPrompt(dailyCheckIn.step, language);
+    const answers = { ...dailyCheckIn.answers, [prompt.answerKey]: answer };
+    const answeredSession = {
+      ...dailyCheckIn,
+      answers,
+      messages: [
+        ...dailyCheckIn.messages,
+        { role: "user", text: answer },
+      ],
+    };
+    setDailyCheckInInput("");
+    setError("");
+
+    if (dailyCheckIn.step === 1 && !isCheckInSkipAnswer(answer)) {
+      const date = localDateString(new Date());
+      const entries = parseExpenseTranscript(answer, new Date()).map(
+        (expense, index) => ({
+          ...expense,
+          date,
+          id: `check-in-expense-${Date.now()}-${index}`,
+        })
+      );
+      if (entries.length) {
+        const total = entries.reduce(
+          (sum, expense) => sum + Number(expense.amount),
+          0
+        );
+        const confirmation = copy.checkInPendingExpenses(
+          entries.length,
+          total
+        );
+        const session = {
+          ...answeredSession,
+          pending: { type: "expenses", entries },
+          messages: [
+            ...answeredSession.messages,
+            { role: "assistant", text: confirmation },
+          ],
+        };
+        setDailyCheckIn(session);
+        speak(confirmation, language);
+        return;
+      }
+
+      const session = {
+        ...answeredSession,
+        messages: [
+          ...answeredSession.messages,
+          { role: "assistant", text: copy.checkInNoAmount },
+        ],
+      };
+      advanceDailyCheckIn(session);
+      return;
+    }
+
+    if (dailyCheckIn.step === 3 && !isCheckInSkipAnswer(answer)) {
+      const today = localDateString(new Date());
+      const parsedPayments = parsePaymentTranscript(answer, new Date());
+      const entries = parsedPayments
+        .filter((payment) => payment.dueDay !== null || payment.dueDate !== today)
+        .map((payment, index) => ({
+          ...payment,
+          id: `check-in-payment-${Date.now()}-${index}`,
+          dueDay: payment.recurring
+            ? Number(payment.dueDate.slice(-2))
+            : payment.dueDay,
+        }));
+
+      if (entries.length) {
+        const confirmation = copy.checkInPendingBills(entries.length);
+        setDailyCheckIn({
+          ...answeredSession,
+          pending: { type: "payments", entries },
+          messages: [
+            ...answeredSession.messages,
+            { role: "assistant", text: confirmation },
+          ],
+        });
+        speak(confirmation, language);
+        return;
+      }
+
+      const feedback = parsedPayments.length
+        ? copy.checkInBillDate
+        : copy.checkInNoBill;
+      advanceDailyCheckIn({
+        ...answeredSession,
+        messages: [
+          ...answeredSession.messages,
+          { role: "assistant", text: feedback },
+        ],
+      });
+      return;
+    }
+
+    advanceDailyCheckIn(answeredSession);
+  }
+
+  async function resolveDailyCheckInEntries(saveEntries) {
+    const session = dailyCheckIn;
+    const pending = session?.pending;
+    if (!session?.active || !pending || dailyCheckInSaving) return;
+
+    setDailyCheckInSaving(true);
+    try {
+      if (saveEntries && pending.type === "expenses") {
+        const nextExpenses = [...pending.entries, ...expenses];
+        if (!(await saveValue(STORAGE_KEYS.expenses, nextExpenses))) return;
+        setExpenses(nextExpenses);
+      } else if (saveEntries && pending.type === "payments") {
+        const nextPayments = [...pending.entries, ...payments];
+        if (!(await saveValue(STORAGE_KEYS.payments, nextPayments))) return;
+        setPayments(nextPayments);
+      }
+
+      const confirmation = saveEntries
+        ? pending.type === "expenses"
+          ? isHindi
+            ? "आज के खर्च सेव कर दिए।"
+            : "Today's expenses are saved."
+          : copy.checkInBillSaved
+        : isHindi
+          ? "ठीक है, अभी कुछ सेव नहीं किया।"
+          : "Okay, I didn't save anything.";
+      await advanceDailyCheckIn({
+        ...session,
+        pending: null,
+        messages: [
+          ...session.messages,
+          { role: "assistant", text: confirmation },
+        ],
+      });
+    } finally {
+      setDailyCheckInSaving(false);
     }
   }
 
@@ -1995,6 +2302,155 @@ function App() {
     );
   }
 
+  function renderDailyCheckIn() {
+    const activePrompt = dailyCheckIn?.active
+      ? getDailyCheckInPrompt(dailyCheckIn.step, language)
+      : null;
+
+    return (
+      <>
+        <View style={styles.pageHeading}>
+          <Text style={styles.eyebrow}>{copy.rupeeVoice}</Text>
+          <Text style={styles.pageTitle}>
+            {isHindi ? "आपका रोज़ का चेक-इन" : "Your daily check-in"}
+          </Text>
+          <Text style={styles.hint}>{copy.rupeeVoiceIntro}</Text>
+        </View>
+        <Card>
+          {dailyCheckIn?.messages.map((entry, index) => (
+            <View
+              key={`${entry.role}-${index}`}
+              style={[
+                styles.chatBubble,
+                entry.role === "assistant" && styles.chatBubbleAssistant,
+              ]}
+            >
+              <Text style={styles.hint}>
+                {entry.role === "assistant"
+                  ? copy.rupeeVoice
+                  : isHindi
+                    ? "आप"
+                    : "You"}
+              </Text>
+              <Text style={styles.bodyText}>{entry.text}</Text>
+              {entry.role === "assistant" && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={copy.listen}
+                  onPress={() => speak(entry.text, language)}
+                >
+                  <Text style={styles.textLink}>{copy.listen}</Text>
+                </Pressable>
+              )}
+            </View>
+          ))}
+          {dailyCheckIn?.active && dailyCheckIn.pending ? (
+            <View style={styles.checkInPending}>
+              {dailyCheckIn.pending.entries.map((entry, index) => (
+                <View
+                  key={`${dailyCheckIn.pending.type}-${entry.id}`}
+                  style={styles.checkInPendingRow}
+                >
+                  <Text style={styles.bodyText}>
+                    {dailyCheckIn.pending.type === "expenses"
+                      ? entry.item
+                      : entry.name}
+                  </Text>
+                  <Text style={styles.recordAmount}>
+                    {formatCurrency(entry.amount)}
+                  </Text>
+                  <Text style={styles.hint}>
+                    {formatDate(
+                      dailyCheckIn.pending.type === "expenses"
+                        ? entry.date
+                        : entry.dueDate,
+                      language
+                    )}
+                  </Text>
+                </View>
+              ))}
+              <View style={styles.checkInActions}>
+                <Button
+                  style={styles.checkInAction}
+                  onPress={() => resolveDailyCheckInEntries(true)}
+                  disabled={dailyCheckInSaving}
+                >
+                  {dailyCheckIn.pending.type === "expenses"
+                    ? copy.saveCheckInExpenses
+                    : copy.saveCheckInBill}
+                </Button>
+                <Button
+                  secondary
+                  style={styles.checkInAction}
+                  onPress={() => resolveDailyCheckInEntries(false)}
+                  disabled={dailyCheckInSaving}
+                >
+                  {copy.skipCheckInEntries}
+                </Button>
+              </View>
+            </View>
+          ) : dailyCheckIn?.active ? (
+            <>
+              <Field
+                label={
+                  activePrompt?.answerKey === "spending"
+                    ? copy.expenses
+                    : activePrompt?.answerKey === "bills"
+                      ? copy.payments
+                      : copy.rupeeVoice
+                }
+                value={dailyCheckInInput}
+                onChangeText={setDailyCheckInInput}
+                placeholder={
+                  activePrompt?.placeholder ?? copy.dailyCheckInPlaceholder
+                }
+                multiline
+              />
+              <Button
+                onPress={submitDailyCheckInAnswer}
+                disabled={!dailyCheckInInput.trim() || dailyCheckInSaving}
+              >
+                {copy.sendCheckInAnswer}
+              </Button>
+            </>
+          ) : (
+            <Button onPress={startDailyCheckIn}>
+              {dailyCheckIn?.completed
+                ? copy.startAnotherCheckIn
+                : copy.activateRupeeVoice}
+            </Button>
+          )}
+        </Card>
+        <Card>
+          <Text style={styles.cardTitle}>{copy.checkInHistory}</Text>
+          {dailyCheckInHistory.length ? (
+            dailyCheckInHistory.slice(0, 5).map((entry) => (
+              <View key={entry.date} style={styles.checkInHistoryEntry}>
+                <Text style={styles.recordName}>
+                  {formatDate(entry.date, language, { weekday: "short" })}
+                </Text>
+                {entry.answers?.day ? (
+                  <Text style={styles.bodyText}>
+                    {isHindi ? "दिन: " : "Day: "}
+                    {entry.answers.day}
+                  </Text>
+                ) : null}
+                {entry.answers?.monthPlans ? (
+                  <Text style={styles.bodyText}>
+                    {isHindi ? "महीने का प्लान: " : "Monthly plan: "}
+                    {entry.answers.monthPlans}
+                  </Text>
+                ) : null}
+              </View>
+            ))
+          ) : (
+            <Text style={styles.hint}>{copy.checkInHistoryEmpty}</Text>
+          )}
+        </Card>
+      </>
+    );
+  }
+
   function renderMe() {
     return (
       <>
@@ -2037,8 +2493,15 @@ function App() {
     if (page === "expenses") return renderExpenses();
     if (page === "payments") return renderPayments();
     if (page === "coach") return renderCoach();
+    if (page === "checkin") return renderDailyCheckIn();
     if (page === "me") return renderMe();
     return renderDashboard();
+  }
+
+  function openDailyCheckIn() {
+    setPage("checkin");
+    setError("");
+    setMessage("");
   }
 
   function openCoach() {
@@ -2271,9 +2734,9 @@ function App() {
           ))}
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={copy.coach}
-            accessibilityState={{ selected: page === "coach" }}
-            onPress={openCoach}
+            accessibilityLabel={copy.rupeeVoice}
+            accessibilityState={{ selected: page === "checkin" }}
+            onPress={openDailyCheckIn}
             style={styles.coachTab}
           >
             <View style={styles.coachButtonWrap}>
@@ -2316,10 +2779,17 @@ function App() {
                 </Svg>
               </Animated.View>
               <View style={styles.coachButton}>
-                <Ionicons name="sparkles" size={24} color="#fff" />
+                <Ionicons name="mic" size={24} color="#fff" />
               </View>
             </View>
-            <Text style={styles.coachTabLabel}>{copy.coach}</Text>
+            <Text
+              style={[
+                styles.coachTabLabel,
+                page === "checkin" && styles.navLabelActive,
+              ]}
+            >
+              {copy.rupeeVoiceAction}
+            </Text>
           </Pressable>
           {[NAV_ITEMS[2], NAV_ITEMS[3]].map((item) => (
             <Pressable
@@ -2931,6 +3401,28 @@ const styles = StyleSheet.create({
     gap: 5,
   },
   chatBubbleAssistant: { backgroundColor: COLORS.greenPale },
+  checkInPending: { gap: 9 },
+  checkInPendingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    flexWrap: "wrap",
+    paddingVertical: 5,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.line,
+  },
+  checkInActions: {
+    flexDirection: "row",
+    alignItems: "stretch",
+    gap: 8,
+  },
+  checkInAction: { flex: 1, paddingHorizontal: 8 },
+  checkInHistoryEntry: {
+    gap: 4,
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: COLORS.line,
+  },
   textLink: { color: COLORS.green, fontSize: 14, fontWeight: "800" },
   errorBanner: {
     padding: 12,
