@@ -95,7 +95,10 @@ app.post(
       form.set("model", model);
       form.set("mode", "codemix");
       const requestedLanguage = request.query.language;
-      if (requestedLanguage === "hi-IN" && model === "saaras:v4") {
+      if (
+        (requestedLanguage === "hi-IN" || requestedLanguage === "auto") &&
+        model === "saaras:v4"
+      ) {
         form.set("keyterms", JSON.stringify(HINDI_EXPENSE_KEYTERMS));
       }
       form.set(
@@ -134,7 +137,13 @@ app.post(
         return;
       }
 
-      response.json({ transcript: result.transcript.trim() });
+      response.json({
+        transcript: result.transcript.trim(),
+        languageCode:
+          typeof result.language_code === "string"
+            ? result.language_code
+            : null,
+      });
     } catch (error) {
       console.error(
         "Sarvam transcription request failed:",
@@ -193,10 +202,17 @@ app.post("/api/coach", async (request, response) => {
     parsed.expenses,
     parsed.payments
   );
+  const languageInstructionMap = {
+    "hi-IN":
+      "Answer in clear, natural Hindi. Keep it brief and friendly. Use only the supplied financial summary; do not invent facts or provide professional investment, tax, or legal advice.",
+    hinglish:
+      "Answer in natural, friendly Hinglish (Hindi-English mix matching the user's style, using simple Romanized Hindi + English words). Keep it brief. Use only the supplied financial summary; do not invent facts or provide professional investment, tax, or legal advice.",
+    auto: "Detect the user's language (English, Hindi, or Hinglish) from their message and answer in that exact same language and style. Keep it brief and friendly. Use only the supplied financial summary; do not invent facts or provide professional investment, tax, or legal advice.",
+    "en-IN":
+      "Answer in clear, friendly English. Keep it brief. Use only the supplied financial summary; do not invent facts or provide professional investment, tax, or legal advice.",
+  };
   const languageInstructions =
-    parsed.language === "hi-IN"
-      ? "Answer in clear, natural Hindi. Keep it brief and friendly. Use only the supplied financial summary; do not invent facts or provide professional investment, tax, or legal advice."
-      : "Answer in clear, friendly English. Keep it brief. Use only the supplied financial summary; do not invent facts or provide professional investment, tax, or legal advice.";
+    languageInstructionMap[parsed.language] ?? languageInstructionMap["en-IN"];
 
   try {
     const model = process.env.GEMINI_MODEL ?? "gemini-3.5-flash-lite";
